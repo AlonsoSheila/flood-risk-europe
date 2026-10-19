@@ -6,6 +6,3 @@ scipy
 openpyxl
 geopandas
 matplotlib
-folium
-mapclassify
-adjusttext
