@@ -91,7 +91,13 @@ def load_data():
                 "in Streamlit secrets. See README for setup instructions."
             )
             st.stop()
-        return pd.read_csv(url)
+        try:
+            return pd.read_csv(url)
+        except Exception as exc:
+            print(f"Could not load {secret_key}: {type(exc).__name__} {getattr(exc, 'code', '')}")
+            st.error("The dashboard data is temporarily unavailable. "
+                     "See the notebook and the executive report on GitHub.")
+            st.stop()
 
     agg = _load_csv(agg_path, "FLOOD_AGG_URL")
     events = _load_csv(events_path, "TOP_EVENTS_URL")
@@ -211,7 +217,7 @@ def barh(df_plot, x_col, y_col, title, color_col=None,
         xaxis_tickprefix=x_prefix,
         xaxis_range=[0, max_val * 1.2] if pd.notna(max_val) else None,
     )
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
 
 
 # ── Sidebar ───────────────────────────────────────────────────────────────────
@@ -252,13 +258,16 @@ total_ins  = df_f["insured_damage_adj"].sum(min_count=1)
 total_dead = df_f["total_deaths"].sum(min_count=1)
 total_aff  = df_f["total_affected"].sum(min_count=1)
 n_events   = int(df_f["n_events"].sum())
-cov_pct    = (total_ins / total_dmg * 100) if (pd.notna(total_dmg) and total_dmg > 0) else 0
+# Coverage uses only events that report both total and insured damage
+m_dmg      = df_f["matched_damage_adj"].sum(min_count=1)
+m_ins      = df_f["matched_insured_adj"].sum(min_count=1)
+cov_pct    = (m_ins / m_dmg * 100) if (pd.notna(m_dmg) and m_dmg > 0) else None
 
 c1, c2, c3, c4, c5 = st.columns(5)
 with c1: kpi("Flood events", f"{n_events:,}", f"{year_range[0]}–{year_range[1]}")
 with c2: kpi("Total damage", f"${total_dmg/1e6:.1f}B" if pd.notna(total_dmg) else "N/A", "Adjusted USD")
 with c3: kpi("Insured losses", f"${total_ins/1e6:.1f}B" if pd.notna(total_ins) else "N/A",
-             f"{cov_pct:.0f}% coverage" if pd.notna(total_ins) else "")
+             f"{cov_pct:.0f}% of matched losses" if cov_pct is not None else "")
 with c4: kpi("Total deaths", f"{int(total_dead):,}" if pd.notna(total_dead) else "N/A", "Recorded fatalities")
 with c5: kpi("People affected", f"{int(total_aff):,}" if pd.notna(total_aff) else "N/A", "Injured + affected + homeless")
 
@@ -326,7 +335,7 @@ with tabs[0]:
                 lataxis_range=[34, 72], lonaxis_range=[-25, 45],
             ),
         )
-        st.plotly_chart(fig_map, use_container_width=True)
+        st.plotly_chart(fig_map, width="stretch")
     map_cov_pct = (df_f["n_damage_events"].sum() / df_f["n_events"].sum() * 100
                    if df_f["n_events"].sum() else 0)
     st.markdown(
@@ -443,7 +452,7 @@ with tabs[2]:
             xaxis_title="Year", yaxis_title="Events",
             legend=dict(orientation="h", yanchor="top", y=-0.25),
             margin=dict(l=0, r=0, t=40, b=80), height=380)
-        st.plotly_chart(fig_ev, use_container_width=True)
+        st.plotly_chart(fig_ev, width="stretch")
 
     with col_b:
         if sel_countries:
@@ -501,7 +510,7 @@ with tabs[2]:
         fig_dmg_yr.update_layout(
             margin=dict(l=0, r=0, t=40, b=0), height=380,
             yaxis_tickprefix="$", yaxis_ticksuffix="B")
-        st.plotly_chart(fig_dmg_yr, use_container_width=True)
+        st.plotly_chart(fig_dmg_yr, width="stretch")
 
     if not sel_countries:
         st.markdown(
@@ -567,14 +576,14 @@ with tabs[3]:
                             xanchor="right", x=1),
                 margin=dict(l=0, r=0, t=70, b=40),
                 height=max(280, len(gap_data) * 44))
-            st.plotly_chart(fig_gap, use_container_width=True)
+            st.plotly_chart(fig_gap, width="stretch")
 
         with col_b:
             st.markdown("**Coverage rate by country**")
             tbl = gap_data[["total_damage_adj", "insured_damage_adj", "insurance_gap", "coverage_pct"]].copy()
             tbl.columns = ["Total ($B)", "Insured ($B)", "Gap ($B)", "Coverage %"]
             st.dataframe(
-                tbl.round(1), use_container_width=True,
+                tbl.round(1), width="stretch",
                 column_config={
                     "Total ($B)": st.column_config.NumberColumn(width="small"),
                     "Insured ($B)": st.column_config.NumberColumn(width="small"),
@@ -748,7 +757,7 @@ with tabs[5]:
             xaxis=xaxis_cfg,
             yaxis=yaxis_cfg,
         )
-        st.plotly_chart(fig_vuln, use_container_width=True)
+        st.plotly_chart(fig_vuln, width="stretch")
 
 # ─── TAB 7: FLOOD TYPES ───────────────────────────────────────────────────────
 with tabs[6]:
@@ -773,7 +782,7 @@ with tabs[6]:
                           title="Number of events",
                           labels={"flood_type": "", "total_events": "Events"})
             fig1.update_layout(margin=dict(l=0,r=0,t=40,b=100), height=380, xaxis_tickangle=35)
-            st.plotly_chart(fig1, use_container_width=True)
+            st.plotly_chart(fig1, width="stretch")
         with col_b:
             fig2 = px.bar(ft_c, x="flood_type", y="total_damage_b", color="country",
                           color_discrete_map=COUNTRY_COLORS,
@@ -782,7 +791,7 @@ with tabs[6]:
                           labels={"flood_type": "", "total_damage_b": "B USD"})
             fig2.update_layout(margin=dict(l=0,r=0,t=40,b=100), height=380,
                                yaxis_tickprefix="$", yaxis_ticksuffix="B", xaxis_tickangle=35)
-            st.plotly_chart(fig2, use_container_width=True)
+            st.plotly_chart(fig2, width="stretch")
         with col_c:
             fig3 = px.bar(ft_c, x="flood_type", y="total_deaths", color="country",
                           color_discrete_map=COUNTRY_COLORS,
@@ -790,7 +799,7 @@ with tabs[6]:
                           title="Total deaths",
                           labels={"flood_type": "", "total_deaths": "Deaths"})
             fig3.update_layout(margin=dict(l=0,r=0,t=40,b=100), height=380, xaxis_tickangle=35)
-            st.plotly_chart(fig3, use_container_width=True)
+            st.plotly_chart(fig3, width="stretch")
 
         st.markdown(
             f'<p class="section-note">Data filtered to: <b>{", ".join(sel_countries)}</b>. '
@@ -817,7 +826,7 @@ with tabs[6]:
                           labels={"flood_type": "", "total_events": "Events"})
             fig1.update_layout(showlegend=False, margin=dict(l=0,r=0,t=40,b=100), height=380,
                                xaxis_tickangle=35)
-            st.plotly_chart(fig1, use_container_width=True)
+            st.plotly_chart(fig1, width="stretch")
 
         with col_b:
             fig2 = px.bar(ft.sort_values("total_damage_b", ascending=False),
@@ -827,7 +836,7 @@ with tabs[6]:
                           labels={"flood_type": "", "total_damage_b": "B USD"})
             fig2.update_layout(showlegend=False, margin=dict(l=0,r=0,t=40,b=100), height=380,
                                yaxis_tickprefix="$", yaxis_ticksuffix="B", xaxis_tickangle=35)
-            st.plotly_chart(fig2, use_container_width=True)
+            st.plotly_chart(fig2, width="stretch")
 
         with col_c:
             fig3 = px.bar(ft.sort_values("avg_deaths", ascending=False),
@@ -837,23 +846,19 @@ with tabs[6]:
                           labels={"flood_type": "", "avg_deaths": "Deaths/event"})
             fig3.update_layout(showlegend=False, margin=dict(l=0,r=0,t=40,b=100), height=380,
                                xaxis_tickangle=35)
-            st.plotly_chart(fig3, use_container_width=True)
+            st.plotly_chart(fig3, width="stretch")
 
         st.markdown("**Data coverage by flood type**")
         ft_tbl = ft[["flood_type","total_events","total_damage_b","total_deaths","avg_deaths","damage_cov"]].copy()
         ft_tbl.columns = ["Flood Type","Events","Damage (B USD)","Deaths","Avg Deaths/Event","Damage Coverage"]
-        st.dataframe(ft_tbl.set_index("Flood Type"), use_container_width=True)
+        st.dataframe(ft_tbl.set_index("Flood Type"), width="stretch")
 
-    if not sel_countries or "Germany" in sel_countries:
-        st.markdown(
-            '<p class="section-note">"Flood (General)" dominates damage because it contains '
-            'the 2021 Ahr Valley event ($47.5B) in Germany. Flash floods show the highest '
-            'mortality rate per event despite lower total damage.</p>', unsafe_allow_html=True)
-    else:
-        st.markdown(
-            '<p class="section-note">Flash floods show the highest mortality rate per event '
-            'despite lower total damage. Results reflect only the countries selected in the filter.</p>',
-            unsafe_allow_html=True)
+    st.markdown(
+        '<p class="section-note">In the full dataset, riverine floods cause the most damage '
+        '($122.6B), followed by "Flood (General)" ($105.1B), which includes the 2021 Germany '
+        'floods ($47.5B). "Flood (General)" also has the highest average deaths per event '
+        '(7.49), but it is a catch-all category. Among specific types, flash floods rank '
+        'first (5.94).</p>', unsafe_allow_html=True)
 
 # ─── TAB 8: EXTREME EVENTS ────────────────────────────────────────────────────
 with tabs[7]:
@@ -924,7 +929,7 @@ with tabs[7]:
             xaxis_tickprefix="$", xaxis_ticksuffix="B",
             title=f"Top {top_n} most costly flood events",
         )
-        st.plotly_chart(fig_top, use_container_width=True)
+        st.plotly_chart(fig_top, width="stretch")
 
         st.markdown("**Full event table**")
         tbl_ev = top_ev[["country","year","month","flood_type",
@@ -935,7 +940,7 @@ with tabs[7]:
             lambda v: f"${v:.1f}B" if pd.notna(v) else "N/A")
         st.dataframe(
             tbl_ev.reset_index(drop=True),
-            use_container_width=True,
+            width="stretch",
             column_config={
                 "Country": st.column_config.TextColumn("Country", width="medium"),
                 "Flood Type": st.column_config.TextColumn("Flood Type", width="medium"),
@@ -972,8 +977,8 @@ with tabs[8]:
         st.markdown("#### Mortality, vulnerability & flood type")
         st.markdown(
             "- Russia and Spain recorded the highest flood mortality (580 and 321 "
-            "deaths) despite lower economic losses than Germany or the UK — a sign "
-            "of lower resilience and adaptive capacity, not just hazard exposure.\n"
+            "deaths) despite lower economic losses than Germany or the UK. The data "
+            "show this difference but do not explain its cause.\n"
             "- The Spain 2024 DANA event (232 deaths, 11.3B USD damage; classified in "
             "EM-DAT as 'Flood (General)') combines high mortality and high losses "
             "in a single event.\n"
@@ -984,7 +989,7 @@ with tabs[8]:
             "losses look modest.\n"
             "- Riverine floods dominate frequency and total damage. Among named "
             "hazard types, flash floods have the highest mortality rate per event "
-            "(5.94 deaths/event), consistent with IPCC AR6 projections."
+            "(5.94 deaths/event)."
         )
 
     st.markdown("#### Business & policy implications")
@@ -1002,16 +1007,16 @@ with tabs[8]:
             "**Governments & regulators**\n"
             "- The scale of the protection gap supports the case for mandatory "
             "flood insurance schemes.\n"
-            "- Higher mortality relative to losses in Eastern Europe points to a "
-            "need for targeted adaptation investment."
+            "- Higher mortality relative to losses in Eastern Europe deserves further "
+            "study; the data do not explain its cause."
         )
     with imp_c:
         st.markdown(
             "**Investors & asset managers**\n"
             "- Losses are concentrated in a small number of catastrophic events, "
             "making tail-risk assessment critical.\n"
-            "- Climate change is expected to intensify flash and coastal floods, "
-            "beyond what historical data alone captures."
+            "- This analysis uses historical data only and does not project future "
+            "flood risk."
         )
 
     with st.expander("Limitations of this dataset"):
@@ -1040,7 +1045,7 @@ st.markdown(
     "**Author:** Sheila Alonso · "
     "[GitHub](https://github.com/AlonsoSheila/flood-risk-europe) · "
     "[Notebook](https://github.com/AlonsoSheila/flood-risk-europe/blob/main/analysis.ipynb) · "
-    "[Executive Report](https://github.com/AlonsoSheila/flood-risk-europe/blob/main/docs/executive_report_en.pdf)"
+    "[Executive Report](https://github.com/AlonsoSheila/flood-risk-europe/blob/main/docs/executive_report.pdf)"
     "</small>",
     unsafe_allow_html=True,
 )
